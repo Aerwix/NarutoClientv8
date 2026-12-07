@@ -1,9 +1,51 @@
+-- Item Rarity System (server: data/lib/item_rarity.lua)
+-- El servidor manda el tier en el custom attribute ITEM_RARITY_ATTRIBUTE (feature GameItemCustomAttributes).
+ITEM_RARITY_ATTRIBUTE = 1
+ItemRarityTiers = {
+  [2] = { name = 'Uncommon',  color = '#1eff00' },
+  [3] = { name = 'Rare',      color = '#0070dd' },
+  [4] = { name = 'Epic',      color = '#a335ee' },
+  [5] = { name = 'Legendary', color = '#ff8000' },
+  [6] = { name = 'Mythic',    color = '#e6262f' },
+}
+
+function getItemRarity(item)
+  if not item or not g_game.getFeature(GameItemCustomAttributes) then return 1 end
+  return tonumber(item:getCustomAttribute(ITEM_RARITY_ATTRIBUTE)) or 1
+end
+
+function getItemRarityData(item)
+  return ItemRarityTiers[getItemRarity(item)]
+end
+
+-- borde del slot con el color del tier (o sin borde si es common / vacio)
+function UIItem:updateRarityBorder()
+  local data = getItemRarityData(self:getItem())
+  if data then
+    self:setBorderColor(data.color)
+    self:setBorderWidth(1)
+  else
+    self:setBorderColor('white')
+    self:setBorderWidth(0)
+  end
+end
+
+-- el C++ no llama onItemChange al vaciar el slot (setItem(nil)), asi que se limpia aqui
+local cppSetItem = UIItem.setItem
+function UIItem:setItem(item)
+  cppSetItem(self, item)
+  if not item then
+    self:updateRarityBorder()
+  end
+end
+
 function UIItem:onDragEnter(mousePos)
   if self:isVirtual() then return false end
 
   local item = self:getItem()
   if not item then return false end
 
+  self:setBorderColor('white')
   self:setBorderWidth(1)
   self.currentDragThing = item
   g_mouse.pushCursor('target')
@@ -14,7 +56,7 @@ function UIItem:onDragLeave(droppedWidget, mousePos)
   if self:isVirtual() then return false end
   self.currentDragThing = nil
   g_mouse.popCursor('target')
-  self:setBorderWidth(0)
+  self:updateRarityBorder()
   self.hoveredWho = nil
   return true
 end
@@ -44,13 +86,13 @@ function UIItem:onDrop(widget, mousePos, forced)
     g_game.move(item, toPos, 1)
   end
 
-  self:setBorderWidth(0)
+  self:updateRarityBorder()
   return true
 end
 
 function UIItem:onDestroy()
   if self == g_ui.getDraggingWidget() and self.hoveredWho then
-    self.hoveredWho:setBorderWidth(0)
+    self.hoveredWho:updateRarityBorder()
   end
 
   if self.hoveredWho then
@@ -68,10 +110,11 @@ function UIItem:onHoverChange(hovered)
     local gotMap = draggingWidget:getClassName() == 'UIGameMap'
     local gotItem = draggingWidget:getClassName() == 'UIItem' and not draggingWidget:isVirtual()
     if hovered and (gotItem or gotMap) then
+      self:setBorderColor('white')
       self:setBorderWidth(1)
       draggingWidget.hoveredWho = self
     else
-      self:setBorderWidth(0)
+      self:updateRarityBorder()
       draggingWidget.hoveredWho = nil
     end
   end
@@ -129,9 +172,17 @@ function UIItem:onClick(mousePos)
 end
 
 function UIItem:onItemChange()
+  local item = self:getItem()
   local tooltip = nil
-  if self:getItem() and self:getItem():getTooltip():len() > 0 then
-    tooltip = self:getItem():getTooltip()
+  if item and item:getTooltip():len() > 0 then
+    tooltip = item:getTooltip()
   end
+
+  local rarity = getItemRarityData(item)
+  if rarity then
+    tooltip = tooltip and (rarity.name .. '\n' .. tooltip) or rarity.name
+  end
+
   self:setTooltip(tooltip)
+  self:updateRarityBorder()
 end
